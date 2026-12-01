@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>三目並べ ミニマックスAI</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .cell { width:100px;height:100px;font-size:2.5rem;font-weight:900;cursor:pointer;transition:background 0.15s; }
+  .cell:hover:not(.taken){ background:#f1f5f9; }
+  .cell.taken { cursor:default; }
+  .cell.x-mark { color:#dc2626; }
+  .cell.o-mark { color:#2563eb; }
+  .cell.win-cell { background:#fef9c3!important; }
+  @keyframes pop { 0%{transform:scale(0.5)}60%{transform:scale(1.15)}100%{transform:scale(1)} }
+  .pop { animation:pop 0.25s ease; }
+</style>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col items-center py-8 px-4">
+<h1 class="text-3xl font-bold text-gray-800 mb-1" role="heading" aria-level="1">三目並べ</h1>
+<p class="text-gray-500 text-sm mb-5">ミニマックスAI対戦</p>
+
+<!-- Settings -->
+<div class="flex flex-wrap gap-3 justify-center mb-5">
+  <div class="flex items-center gap-2 bg-white rounded-xl shadow px-4 py-2">
+    <label for="player-mark" class="text-sm text-gray-600">手番:</label>
+    <select id="player-mark" class="border rounded-lg px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" aria-label="プレイヤーの記号選択">
+      <option value="X">X（先手）</option>
+      <option value="O">O（後手）</option>
+    </select>
+  </div>
+  <div class="flex items-center gap-2 bg-white rounded-xl shadow px-4 py-2">
+    <label for="difficulty" class="text-sm text-gray-600">難易度:</label>
+    <select id="difficulty" class="border rounded-lg px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400" aria-label="難易度選択">
+      <option value="easy">Easy（ランダム）</option>
+      <option value="medium">Medium（50%ミニマックス）</option>
+      <option value="hard" selected>Hard（完全ミニマックス）</option>
+    </select>
+  </div>
+  <button id="new-game-btn" class="bg-blue-600 text-white rounded-xl px-5 py-2 font-semibold hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-400" aria-label="新しいゲームを開始">新しいゲーム</button>
+</div>
+
+<!-- Status -->
+<div id="status" class="text-lg font-semibold text-gray-700 mb-4 min-h-7" role="status" aria-live="assertive"></div>
+
+<!-- Board -->
+<div id="board" class="grid grid-cols-3 gap-2 mb-6" role="grid" aria-label="三目並べボード"></div>
+
+<!-- Score -->
+<div class="flex gap-6 text-center">
+  <div class="bg-red-50 rounded-2xl px-6 py-3 shadow">
+    <div class="text-2xl font-bold text-red-600" id="score-you">0</div>
+    <div class="text-xs text-gray-500">あなた</div>
+  </div>
+  <div class="bg-gray-100 rounded-2xl px-6 py-3 shadow">
+    <div class="text-2xl font-bold text-gray-500" id="score-draw">0</div>
+    <div class="text-xs text-gray-500">引き分け</div>
+  </div>
+  <div class="bg-blue-50 rounded-2xl px-6 py-3 shadow">
+    <div class="text-2xl font-bold text-blue-600" id="score-ai">0</div>
+    <div class="text-xs text-gray-500">AI</div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var board=Array(9).fill(null);
+var playerMark='X',aiMark='O';
+var gameOver=false;
+var score={you:0,draw:0,ai:0};
+
+try{var s=localStorage.getItem('tttScore');if(s)score=Object.assign(score,JSON.parse(s));}catch(e){}
+
+function saveScore(){try{localStorage.setItem('tttScore',JSON.stringify(score));}catch(e){}}
+function updateScoreUI(){document.getElementById('score-you').textContent=score.you;document.getElementById('score-draw').textContent=score.draw;document.getElementById('score-ai').textContent=score.ai;}
+
+var WINS=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+
+function checkWin(b,mark){for(var i=0;i<WINS.length;i++){var w=WINS[i];if(b[w[0]]===mark&&b[w[1]]===mark&&b[w[2]]===mark)return w;}return null;}
+function isFull(b){return b.every(function(c){return c!==null;});}
+
+function minimax(b,depth,isMax,alpha,beta){
+  var wAI=checkWin(b,aiMark);if(wAI)return 10-depth;
+  var wPL=checkWin(b,playerMark);if(wPL)return depth-10;
+  if(isFull(b))return 0;
+  if(isMax){
+    var best=-Infinity;
+    for(var i=0;i<9;i++){if(b[i]===null){b[i]=aiMark;var v=minimax(b,depth+1,false,alpha,beta);b[i]=null;if(v>best)best=v;if(v>alpha)alpha=v;if(beta<=alpha)break;}}
+    return best;
+  }else{
+    var best=Infinity;
+    for(var i=0;i<9;i++){if(b[i]===null){b[i]=playerMark;var v=minimax(b,depth+1,true,alpha,beta);b[i]=null;if(v<best)best=v;if(v<beta)beta=v;if(beta<=alpha)break;}}
+    return best;
+  }
+}
+
+function getAIMove(){
+  var diff=document.getElementById('difficulty').value;
+  var empties=[];for(var i=0;i<9;i++)if(board[i]===null)empties.push(i);
+  if(!empties.length)return -1;
+  if(diff==='easy')return empties[Math.floor(Math.random()*empties.length)];
+  if(diff==='medium'&&Math.random()<0.5)return empties[Math.floor(Math.random()*empties.length)];
+  var best=-Infinity,bestMove=empties[0];
+  for(var i=0;i<empties.length;i++){var idx=empties[i];board[idx]=aiMark;var v=minimax(board,0,false,-Infinity,Infinity);board[idx]=null;if(v>best){best=v;bestMove=idx;}}
+  return bestMove;
+}
+
+function setStatus(msg){document.getElementById('status').textContent=msg;}
+
+function renderBoard(winLine){
+  var g=document.getElementById('board');
+  while(g.firstChild)g.removeChild(g.firstChild);
+  for(var i=0;i<9;i++){
+    var cell=document.createElement('button');
+    cell.className='cell bg-white rounded-xl shadow flex items-center justify-center';
+    cell.setAttribute('role','gridcell');
+    cell.setAttribute('aria-label','マス'+(i+1)+(board[i]?' '+board[i]:''));
+    if(board[i]){
+      cell.textContent=board[i];
+      cell.classList.add('taken');
+      cell.classList.add(board[i]==='X'?'x-mark':'o-mark');
+      cell.classList.add('pop');
+    }
+    if(winLine&&winLine.indexOf(i)!==-1)cell.classList.add('win-cell');
+    if(!board[i]&&!gameOver)(function(idx){cell.addEventListener('click',function(){playerMove(idx);});})(i);
+    g.appendChild(cell);
+  }
+}
+
+function playerMove(idx){
+  if(gameOver||board[idx]!==null)return;
+  board[idx]=playerMark;
+  var w=checkWin(board,playerMark);
+  renderBoard(w?w:null);
+  if(w){gameOver=true;score.you++;saveScore();updateScoreUI();setStatus('あなたの勝ち！');return;}
+  if(isFull(board)){gameOver=true;score.draw++;saveScore();updateScoreUI();setStatus('引き分け');return;}
+  setStatus('AIが考えています…');
+  setTimeout(function(){aiMove();},300);
+}
+
+function aiMove(){
+  var idx=getAIMove();
+  if(idx===-1)return;
+  board[idx]=aiMark;
+  var w=checkWin(board,aiMark);
+  renderBoard(w?w:null);
+  if(w){gameOver=true;score.ai++;saveScore();updateScoreUI();setStatus('AIの勝ち！');return;}
+  if(isFull(board)){gameOver=true;score.draw++;saveScore();updateScoreUI();setStatus('引き分け');return;}
+  setStatus('あなたのターン（'+playerMark+'）');
+}
+
+function newGame(){
+  board=Array(9).fill(null);
+  gameOver=false;
+  playerMark=document.getElementById('player-mark').value;
+  aiMark=playerMark==='X'?'O':'X';
+  renderBoard(null);
+  updateScoreUI();
+  if(playerMark==='X'){
+    setStatus('あなたのターン（X・先手）');
+  }else{
+    setStatus('AIが先手です…');
+    setTimeout(function(){aiMove();},400);
+  }
+}
+
+document.getElementById('new-game-btn').addEventListener('click',newGame);
+document.getElementById('player-mark').addEventListener('change',newGame);
+document.getElementById('difficulty').addEventListener('change',newGame);
+
+updateScoreUI();
+newGame();
+})();
+</script>
+</body>
+</html>
